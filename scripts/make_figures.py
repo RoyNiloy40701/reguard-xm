@@ -1,9 +1,16 @@
-"""Phase 10: generate every paper figure from results/ (vector PDF + 300-dpi PNG preview).
+"""Generate every paper figure from results/ (vector PDF + 300-dpi PNG preview).
 
 Usage:  python scripts/make_figures.py [--results DIR] [--out DIR]
 Defaults: results/ and paper/figures/ under the project root. No number is typed by hand.
-Colour: Okabe-Ito palette (colour-blind safe); every series also has its own marker or line style,
-so the figures stay readable in greyscale.
+
+Style (journal print, matched to the manuscript):
+  * every figure is exactly the text width of the Springer Nature template (372 pt = 5.15 in) and is placed at
+    100% in the paper, so 7-8 pt figure text prints at the size of the table text;
+  * Computer Modern (the manuscript's font; bundled with matplotlib, so nothing needs installing);
+  * three colours that pass a colour-vision-deficiency check (Okabe-Ito blue, vermillion, green) plus grey;
+    every series also has its own marker or line style, so the figures read in greyscale;
+  * development = hollow circle (blue), test = filled square (vermillion) in every figure;
+  * panel labels (a), (b), ... in the top-left corner; legends above the panels, never over data.
 """
 from __future__ import annotations
 
@@ -16,17 +23,40 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import matplotlib  # noqa: E402
 
 matplotlib.use("Agg")
+import matplotlib.dates as mdates  # noqa: E402
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
-import pandas as pd  # noqa: E402
 
 from reguard.utils.handoff import PROJECT_ROOT, RESULTS_ROOT  # noqa: E402
-from reguard.viz.assets import (DEV, DRIVER_LABEL, GRID, INK, MARKERS, METHOD_LABEL, PALETTE,  # noqa: E402
-                                PROPOSER_LABEL, PROPOSERS, SCORER_LABEL, SETTING_LABEL, TEST, Results, style)
+from reguard.viz.assets import (DRIVER_LABEL, METHOD_LABEL, PROPOSER_LABEL, PROPOSERS,  # noqa: E402
+                                SCORER_LABEL, SETTING_LABEL, Results)
 
-W = 5.15  # Springer Nature sn-jnl text width (372 pt)
-LEG_DEV = dict(color=DEV, marker="o", mfc="white", mew=1.3, ls="none", label="Development (2003–2021)")
-LEG_TEST = dict(color=TEST, marker="s", ls="none", label="Test (2022–2026)")
+W = 5.15                                       # text width of sn-jnl (372 pt), inches
+BLUE, VERM, GREEN = "#0072B2", "#D55E00", "#009E73"   # validated categorical set (CVD-safe)
+GREY, INK, RULE, LIGHT = "#7A7A7A", "#1A1A1A", "#4D4D4D", "#E4E4E4"
+DEV_KW = dict(color=BLUE, marker="o", mfc="white", mew=1.1, ms=4.6, ls="none")
+TEST_KW = dict(color=VERM, marker="s", ms=4.0, ls="none")
+
+
+def style() -> None:
+    plt.rcParams.update({
+        "font.family": ["cmr10", "DejaVu Serif"],   # DejaVu only for glyphs cmr10 lacks (en dash)
+        "mathtext.fontset": "cm",
+        "axes.formatter.use_mathtext": True,           # cmr10 has no Unicode minus; use the math one
+        "font.size": 8, "axes.labelsize": 8, "axes.titlesize": 8, "xtick.labelsize": 7, "ytick.labelsize": 7,
+        "legend.fontsize": 7, "legend.frameon": False, "legend.handletextpad": 0.4, "legend.columnspacing": 1.4,
+        "legend.borderaxespad": 0.2, "legend.numpoints": 1,
+        "text.color": INK, "axes.labelcolor": INK, "axes.edgecolor": RULE, "axes.linewidth": 0.6,
+        "xtick.color": RULE, "ytick.color": RULE, "xtick.labelcolor": INK, "ytick.labelcolor": INK,
+        "xtick.direction": "out", "ytick.direction": "out", "xtick.major.size": 2.5, "ytick.major.size": 2.5,
+        "xtick.major.width": 0.6, "ytick.major.width": 0.6,
+        "axes.spines.top": False, "axes.spines.right": False, "axes.grid": False,
+        "grid.color": LIGHT, "grid.linewidth": 0.5, "axes.axisbelow": True,
+        "lines.linewidth": 1.2, "lines.solid_capstyle": "round",
+        "figure.constrained_layout.use": True, "figure.constrained_layout.h_pad": 0.03,
+        "figure.constrained_layout.w_pad": 0.03, "figure.constrained_layout.wspace": 0.06,
+        "savefig.bbox": None, "pdf.fonttype": 42, "ps.fonttype": 42,
+    })
 
 
 def save(fig, out: Path, name: str, made: list) -> None:
@@ -36,46 +66,65 @@ def save(fig, out: Path, name: str, made: list) -> None:
     made.append(name)
 
 
-def dev_test_dots(ax, y, dev, test, dev_ci=None, test_ci=None, off=0.17):
-    """Development = hollow circle, test = filled square, offset vertically; optional CI whiskers."""
-    for vals, ci, dy, kw in ((dev, dev_ci, -off, LEG_DEV), (test, test_ci, off, LEG_TEST)):
-        yy = np.asarray(y, float) + dy
+def panel(ax, letter: str, text: str = "") -> None:
+    ax.set_title(f"({letter})  {text}".rstrip(), loc="left", pad=4)
+
+
+def ref_line(ax, x=None, y=None, dashed=False) -> None:
+    kw = dict(color=GREY, lw=0.7, ls=(0, (3, 2)) if dashed else "-", zorder=1)
+    ax.axvline(x, **kw) if x is not None else ax.axhline(y, **kw)
+
+
+def dev_test_legend(fig, dev_label="Development (2003–2021)", test_label="Test (2022–2026)") -> None:
+    h = [plt.Line2D([], [], **DEV_KW), plt.Line2D([], [], **TEST_KW)]
+    fig.legend(h, [dev_label, test_label], loc="outside upper center", ncol=2)
+
+
+def dev_test_dots(ax, y, dev, test, dev_ci=None, test_ci=None, off=0.16):
+    """Development (hollow circle) above, test (filled square) below each row, with optional 95% whiskers."""
+    for vals, ci, dy, kw in ((dev, dev_ci, -off, DEV_KW), (test, test_ci, off, TEST_KW)):
+        yy = np.asarray(y, float) - dy
         if ci is not None:
-            lo, hi = ci
-            ax.hlines(yy, lo, hi, color=kw["color"], lw=1.0)
-        ax.plot(vals, yy, **{k: v for k, v in kw.items() if k != "label"}, ms=5)
+            ax.hlines(yy, ci[0], ci[1], color=kw["color"], lw=0.9, zorder=2)
+        ax.plot(vals, yy, zorder=3, **kw)
+
+
+def row_axis(ax, y, labels) -> None:
+    ax.set_yticks(y, labels)
+    ax.tick_params(axis="y", length=0, pad=3)
+    ax.spines["left"].set_visible(False)
+    ax.grid(axis="x")
+    ax.set_ylim(min(y) - 0.6, max(y) + 0.6)
 
 
 # ---------------------------------------------------------------- E1
 def fig_e1(R: Results, out: Path, made: list) -> None:
     d, t = R.e1_summary(False), R.e1_summary(True)
     settings = ["indomain", "lomo", "pooled", "us_only"]
-    fig, axes = plt.subplots(1, 3, figsize=(W, 2.15), sharey=True, gridspec_kw=dict(wspace=0.16))
     y = np.arange(len(settings))[::-1]
-    for ax, (model, title) in zip(axes[:2], (("ridge", "(a) Ridge"), ("gbm", "(b) LightGBM"))):
-        def get(df, col):
-            s = df[df["model"] == model].set_index("setting")
-            return np.array([s[col].get(k, np.nan) for k in settings])
-        dev_test_dots(ax, y, get(d, "pooled_r2_oos"), get(t, "pooled_r2_oos"),
-                      (get(d, "r2_ci_lo"), get(d, "r2_ci_hi")), (get(t, "r2_ci_lo"), get(t, "r2_ci_hi")))
-        ax.axvline(0, color="#777777", lw=0.8)
-        ax.set_title(title, loc="left")
-        ax.set_xlabel("Out-of-sample $R^2$")
+    fig, axes = plt.subplots(1, 3, figsize=(W, 2.35), sharey=True, layout="constrained")
+
+    def get(df, model, col):
+        s = df[df["model"] == model].set_index("setting")
+        return np.array([s[col].get(k, np.nan) for k in settings])
+
+    for ax, model, letter, name in ((axes[0], "ridge", "a", "Ridge"), (axes[1], "gbm", "b", "LightGBM")):
+        dev_test_dots(ax, y, get(d, model, "pooled_r2_oos"), get(t, model, "pooled_r2_oos"),
+                      (get(d, model, "r2_ci_lo"), get(d, model, "r2_ci_hi")),
+                      (get(t, model, "r2_ci_lo"), get(t, model, "r2_ci_hi")))
+        ref_line(ax, x=0)
+        panel(ax, letter, name)
+        ax.set_xlabel(r"Out-of-sample $R^2$")
     ax = axes[2]
-    def cov(df):
-        s = df[df["model"] == "ridge"].set_index("setting")
-        return np.array([s["mean_cov90"].get(k, np.nan) for k in settings])
-    dev_test_dots(ax, y, cov(d), cov(t))
-    ax.axvline(0.90, color="#777777", lw=0.8, ls="--")
-    ax.text(0.895, y.max() + 0.5, "0.90", fontsize=7, color="#555555", va="center", ha="right")
-    ax.set_title("(c) Ridge intervals", loc="left")
-    ax.set_xlabel("Coverage (nominal 0.90)")
-    axes[0].set_yticks(y, [SETTING_LABEL[s] for s in settings])
+    dev_test_dots(ax, y, get(d, "ridge", "mean_cov90"), get(t, "ridge", "mean_cov90"))
+    ref_line(ax, x=0.90, dashed=True)
+    ax.annotate("nominal", (0.90, y.max() + 0.45), xytext=(-3, 0), textcoords="offset points",
+                ha="right", va="center", fontsize=6.5, color=GREY)
+    panel(ax, "c", "Coverage, ridge")
+    ax.set_xlabel("Coverage of 90% intervals")
     for a in axes:
-        a.grid(axis="y", visible=False)
-    axes[0].set_ylim(-0.6, len(settings) - 0.2)
-    h = [plt.Line2D([], [], **LEG_DEV), plt.Line2D([], [], **LEG_TEST)]
-    fig.legend(handles=h, loc="lower center", ncol=2, bbox_to_anchor=(0.5, -0.2))
+        row_axis(a, y, [SETTING_LABEL[s] for s in settings])
+    dev_test_legend(fig)
     save(fig, out, "fig_e1_transfer", made)
 
 
@@ -85,100 +134,117 @@ def fig_e2(R: Results, out: Path, made: list) -> None:
     keep = [k for k in d.index if k in t.index]
     order = sorted(keep, key=lambda k: d.at[k, "auroc"])
     y = np.arange(len(order))
-    fig, ax = plt.subplots(figsize=(W * 0.78, 3.4))
-    dev_test_dots(ax, y, d.loc[order, "auroc"].to_numpy(), t.loc[order, "auroc"].to_numpy(), off=0.0)
-    for i, k in enumerate(order):
+    fig, ax = plt.subplots(figsize=(W, 3.5), layout="constrained")
+    for i, k in enumerate(order):                       # thin connector: how far each scorer moved
         lo, hi = sorted((d.at[k, "auroc"], t.at[k, "auroc"]))
-        ax.hlines(i, lo, hi, color="#BBBBBB", lw=0.8, zorder=0)
-    ax.axvline(0.5, color="#777777", lw=0.8, ls="--")
-    labels = [SCORER_LABEL.get(k, k) for k in order]
-    ax.set_yticks(y, labels)
+        ax.hlines(i, lo, hi, color="#C8C8C8", lw=0.9, zorder=1)
+    ax.plot(d.loc[order, "auroc"], y, zorder=3, **DEV_KW)
+    ax.plot(t.loc[order, "auroc"], y, zorder=3, **TEST_KW)
+    ref_line(ax, x=0.5, dashed=True)
+    ax.annotate("chance", (0.5, len(order) - 0.4), xytext=(3, 0), textcoords="offset points",
+                fontsize=6.5, color=GREY, va="center")
+    row_axis(ax, y, [SCORER_LABEL.get(k, k) for k in order])
+    ax.set_ylim(-0.7, len(order) - 0.1)
     for lab in ax.get_yticklabels():
         if lab.get_text().startswith("TRE"):
-            lab.set_fontweight("bold")
-    ax.grid(axis="y", visible=False)
-    ax.set_xlabel("AUROC for calibration failure ($g_{cal}$), out of sample")
-    ax.legend(handles=[plt.Line2D([], [], **LEG_DEV), plt.Line2D([], [], **LEG_TEST)], loc="lower right")
+            lab.set_fontfamily(["cmb10", "DejaVu Serif"])                 # the two learned estimators, in bold
+    ax.set_xlabel(r"Out-of-sample AUROC for calibration failure ($g_{\mathrm{cal}}$)")
+    dev_test_legend(fig)
     save(fig, out, "fig_e2_auroc", made)
 
 
 # ---------------------------------------------------------------- E3
+E3_METHODS = [("fixed", GREY, (0, (1.2, 1.4)), "o"), ("aci_target", BLUE, (0, (4, 1.6)), "s"),
+              ("pool_aci", GREEN, "-", "D")]
+
+
 def fig_e3(R: Results, out: Path, made: list) -> None:
-    methods = ["fixed", "aci_target", "source_indomain_split", "pool_aci", "cscrb"]
-    styles = ["-", "--", ":", "-", "-."]
-    fig, axes = plt.subplots(1, 3, figsize=(W, 2.3), gridspec_kw=dict(width_ratios=[1.3, 1, 1], wspace=0.5))
-    # (a) development entry curves
+    fig, axes = plt.subplots(1, 3, figsize=(W, 2.35), layout="constrained",
+                             gridspec_kw=dict(width_ratios=[1.35, 1, 1]))
     c = R.csv("e3", "curves.csv").set_index("day")
     ax = axes[0]
-    for i, m in enumerate(methods):
-        s = c[m].rolling(20, min_periods=1).mean()
-        ax.plot(s.index + 1, s.to_numpy(), color=PALETTE[i], ls=styles[i], lw=1.4 if m != "pool_aci" else 2.0,
+    for m, col, ls, _ in E3_METHODS:
+        s = c[m].rolling(20, min_periods=5).mean()
+        ax.plot(s.index + 1, 100 * s.to_numpy(), color=col, ls=ls, lw=1.5 if m == "pool_aci" else 1.1,
                 label=METHOD_LABEL[m])
-    ax.axhline(0.05, color="#777777", lw=0.8)
-    ax.set_xlabel("Trading days since entry")
-    ax.set_ylabel("Budget-exceedance frequency")
-    ax.set_title("(a) Development (20-day mean)", loc="left", fontsize=7.5)
+    ref_line(ax, y=5)
     ax.set_xlim(1, c.index.max() + 1)
-    # (b, c) test pooled gaps by horizon
-    hz = ["gap_20", "gap_60", "gap_120", "gap_full"]
-    hl = ["20 d", "60 d", "120 d", "Full"]
-    for ax, (variant, title) in zip(axes[1:], (("primary", r"(b) Test, $\alpha=0.05$"),
-                                               ("alpha_0.01", r"(c) Test, $\alpha=0.01$"))):
+    ax.set_xlabel("Trading days since entry")
+    ax.set_ylabel("Exceedance frequency (%)")
+    panel(ax, "a", "Development")
+    hz, hl = ["gap_20", "gap_60", "gap_120", "gap_full"], ["20", "60", "120", "All"]
+    for ax, variant, letter, name in ((axes[1], "primary", "b", r"Test, $\alpha=5\%$"),
+                                      (axes[2], "alpha_0.01", "c", r"Test, $\alpha=1\%$")):
         g = R.e3_gaps(True, variant)
         x = np.arange(len(hz))
-        for i, m in enumerate(["fixed", "aci_target", "pool_aci"]):
-            j = methods.index(m)
-            ax.plot(x, g.loc[m, hz].to_numpy(), color=PALETTE[j], ls=styles[j], marker=MARKERS[j], ms=4.5,
-                    label=METHOD_LABEL[m])
+        for m, col, ls, mk in E3_METHODS:
+            ax.plot(x, 100 * g.loc[m, hz].to_numpy(), color=col, ls=ls, marker=mk, ms=3.6,
+                    lw=1.5 if m == "pool_aci" else 1.1, mfc=col if m == "pool_aci" else "white", mew=1.0)
         ax.set_xticks(x, hl)
+        ax.set_xlim(-0.3, len(hz) - 0.7)
         ax.set_ylim(bottom=0)
-        ax.set_title(title, loc="left")
-        ax.set_xlabel("Horizon after entry")
-    axes[1].set_ylabel("Pooled gap $|\\mathrm{BEF}-\\alpha|$")
-    fig.legend(*axes[0].get_legend_handles_labels(), loc="lower center", ncol=5, bbox_to_anchor=(0.5, -0.2),
-               handlelength=2.4)
+        ax.grid(axis="y")
+        ax.set_xlabel("Days after entry")
+        panel(ax, letter, name)
+    axes[1].set_ylabel(r"Calibration gap $|\mathrm{BEF}-\alpha|$ (pp)")
+    h = [plt.Line2D([], [], color=col, ls=ls, marker=mk, ms=3.6, lw=1.5 if m == "pool_aci" else 1.1,
+                    mfc=col if m == "pool_aci" else "white", mew=1.0) for m, col, ls, mk in E3_METHODS]
+    fig.legend(h, [METHOD_LABEL[m] for m, *_ in E3_METHODS], loc="outside upper center", ncol=3,
+               handlelength=2.6)
     save(fig, out, "fig_e3_coldstart", made)
 
 
 # ---------------------------------------------------------------- E4
 def fig_e4(R: Results, out: Path, made: list) -> None:
     y = np.arange(len(PROPOSERS))[::-1]
-    fig, axes = plt.subplots(1, 2, figsize=(W, 2.1), sharey=True, gridspec_kw=dict(wspace=0.1))
+    labels = [PROPOSER_LABEL[p] for p in PROPOSERS]
+    fig, axes = plt.subplots(1, 2, figsize=(W, 2.2), sharey=True, layout="constrained")
     h5d, h5t = (R.e4(t, "h5.csv").set_index("proposer").loc[PROPOSERS] for t in (False, True))
     dev_test_dots(axes[0], y, 100 * h5d["delta_cvar95"], 100 * h5t["delta_cvar95"],
                   (100 * h5d["ci_lo"], 100 * h5d["ci_hi"]), (100 * h5t["ci_lo"], 100 * h5t["ci_hi"]))
-    axes[0].axvline(0, color="#777777", lw=0.8)
-    axes[0].set_xlabel("Change in daily CVaR$_{95}$ (percentage points)")
-    axes[0].set_title("(a) H5: governance effect on tail loss", loc="left")
+    ref_line(axes[0], x=0)
+    axes[0].set_xlabel(r"Change in daily CVaR$_{95}$ (pp)")
+    panel(axes[0], "a", "Tail risk (H5)")
     h6d, h6t = (R.e4(t, "h6.csv").set_index("proposer").loc[PROPOSERS] for t in (False, True))
     dev_test_dots(axes[1], y, h6d["sharpe_loss"], h6t["sharpe_loss"])
-    axes[1].axvline(0.15, color="#777777", lw=0.8, ls="--")
-    axes[1].text(0.153, y.max() + 0.42, "limit 0.15", fontsize=7, color="#555555", va="center")
-    axes[1].axvline(0, color="#777777", lw=0.8)
-    axes[1].set_xlabel("Annualised Sharpe loss from governance")
-    axes[1].set_title("(b) H6: cost of caution", loc="left")
-    axes[0].set_yticks(y, [PROPOSER_LABEL[p] for p in PROPOSERS])
-    axes[0].set_ylim(-0.6, len(PROPOSERS) - 0.2)
+    ref_line(axes[1], x=0)
+    ref_line(axes[1], x=0.15, dashed=True)
+    axes[1].annotate("limit", (0.15, y.max() + 0.45), xytext=(3, 0), textcoords="offset points",
+                     fontsize=6.5, color=GREY, va="center")
+    axes[1].set_xlabel("Loss in annualised Sharpe ratio")
+    panel(axes[1], "b", "Cost of caution (H6)")
     for a in axes:
-        a.grid(axis="y", visible=False)
-    dev4 = dict(LEG_DEV, label="Development (2018–2021)")   # E4 development evaluation period
-    fig.legend(handles=[plt.Line2D([], [], **dev4), plt.Line2D([], [], **LEG_TEST)], loc="lower center",
-               ncol=2, bbox_to_anchor=(0.5, -0.24))
+        row_axis(a, y, labels)
+    dev_test_legend(fig, dev_label="Development (2018–2021)")
     save(fig, out, "fig_e4_governance", made)
 
-    # test wealth, small multiples (one panel per proposer: governed solid, ungoverned dashed)
+    # test period: wealth (top) and governed relative to ungoverned (bottom), one column per proposer
     ds = R.csv("test_e4", "daily_series.csv", parse_dates=["date"])
-    fig, axes = plt.subplots(1, 5, figsize=(W, 1.75), sharey=True, gridspec_kw=dict(wspace=0.08))
-    for ax, p in zip(axes, PROPOSERS):
-        for gov, ls, col, lab in ((False, "--", "#777777", "Ungoverned"), (True, "-", TEST, "Governed")):
+    fig, axes = plt.subplots(2, 5, figsize=(W, 2.75), sharex=True, sharey="row", layout="constrained",
+                             gridspec_kw=dict(height_ratios=[1.6, 1]))
+    for j, p in enumerate(PROPOSERS):
+        w = {}
+        for gov in (False, True):
             s = ds[(ds["proposer"] == p) & (ds["governed"] == gov)].set_index("date")["net"]
-            ax.plot(s.index, np.exp(np.log1p(s).cumsum()), ls=ls, color=col, lw=1.2, label=lab)
-        ax.set_title(PROPOSER_LABEL[p], fontsize=7.5)
-        ax.axhline(1, color=GRID, lw=0.6)
-        ax.xaxis.set_major_locator(matplotlib.dates.YearLocator(2))
-        ax.xaxis.set_major_formatter(matplotlib.dates.DateFormatter("%Y"))
-    axes[0].set_ylabel("Wealth (start = 1)")
-    axes[-1].legend(loc="upper left", fontsize=6.5)
+            w[gov] = np.exp(np.log1p(s).cumsum())
+        top, bot = axes[0, j], axes[1, j]
+        top.plot(w[False].index, w[False], color=GREY, lw=0.8, label="Ungoverned")
+        top.plot(w[True].index, w[True], color=VERM, lw=1.0, label="Governed")
+        ref_line(top, y=1)
+        top.set_title(PROPOSER_LABEL[p], fontsize=7.5, pad=3)
+        rel = 100 * (w[True] / w[False].reindex(w[True].index) - 1)
+        bot.fill_between(rel.index, 0, rel, where=rel >= 0, color=GREEN, alpha=0.35, lw=0)
+        bot.fill_between(rel.index, 0, rel, where=rel < 0, color=VERM, alpha=0.30, lw=0)
+        bot.plot(rel.index, rel, color=INK, lw=0.6)
+        ref_line(bot, y=0)
+        bot.xaxis.set_major_locator(mdates.YearLocator(2))
+        bot.xaxis.set_major_formatter(mdates.DateFormatter("’%y"))
+        for a in (top, bot):
+            a.grid(axis="y")
+    axes[0, 0].set_ylabel("Wealth (start = 1)")
+    axes[1, 0].set_ylabel("Governed vs\nungoverned (%)")
+    h = [plt.Line2D([], [], color=GREY, lw=0.8), plt.Line2D([], [], color=VERM, lw=1.0)]
+    fig.legend(h, ["Ungoverned", "Governed"], loc="outside upper center", ncol=2)
     save(fig, out, "fig_e4_wealth_test", made)
 
 
@@ -187,32 +253,39 @@ def fig_e8(R: Results, out: Path, made: list) -> None:
     d, t = R.e8_importance(False), R.e8_importance(True)
     order = d.sort_values().index.tolist()
     y = np.arange(len(order))
-    fig, axes = plt.subplots(1, 2, figsize=(W, 2.3), gridspec_kw=dict(width_ratios=[1.1, 1], wspace=0.55))
+    fig, axes = plt.subplots(1, 2, figsize=(W, 2.45), layout="constrained",
+                             gridspec_kw=dict(width_ratios=[1.05, 1]))
     ax = axes[0]
-    dev_test_dots(ax, y, d.loc[order].to_numpy(), t.reindex(order).to_numpy())
-    ax.set_yticks(y, [DRIVER_LABEL.get(k, k) for k in order])
-    ax.grid(axis="y", visible=False)
-    ax.set_xlabel("Share of grouped permutation importance")
-    ax.set_title("(a) Associated characteristics", loc="left")
-    ax.legend(handles=[plt.Line2D([], [], **LEG_DEV), plt.Line2D([], [], **LEG_TEST)], loc="lower right",
-              fontsize=6.5)
-    # (b) transfer-risk map (development): failure rate by market vs volatility level
+    dv, tv = 100 * d.loc[order].to_numpy(), 100 * t.reindex(order).to_numpy()
+    ax.hlines(y, np.fmin(dv, tv), np.fmax(dv, tv), color="#C8C8C8", lw=0.9, zorder=1)
+    ax.plot(dv, y, zorder=3, **DEV_KW)
+    ax.plot(tv, y, zorder=3, **TEST_KW)
+    row_axis(ax, y, [DRIVER_LABEL.get(k, k) for k in order])
+    ax.set_xlim(left=-2)
+    ax.set_xlabel("Share of grouped importance (%)")
+    panel(ax, "a", "Associated characteristics")
     m = R.csv("e8", "market_map.csv")
     ax = axes[1]
-    for em, mk, col, lab in ((0, "o", "#555555", "Developed"), (1, "^", PALETTE[3], "Emerging")):
+    for em, mk, face, edge in ((0, "o", "white", GREY), (1, "^", GREEN, GREEN)):
         s = m[m["em"] == em]
-        ax.scatter(s["vol_level"], s["failure_rate"], marker=mk, s=18, facecolor="white" if em == 0 else col,
-                   edgecolor=col, linewidth=1.0, label=lab, zorder=3)
+        ax.scatter(100 * s["vol_level"], 100 * s["failure_rate"], marker=mk, s=16, facecolor=face,
+                   edgecolor=edge, linewidth=0.9, zorder=3)
     base = m["failure_rate"].mul(m["episodes"]).sum() / m["episodes"].sum()
-    ax.axhline(base, color="#777777", lw=0.8, ls="--")
-    ax.text(m["vol_level"].max(), base, "base rate", fontsize=6.5, color="#555555", ha="right", va="bottom")
+    ref_line(ax, y=100 * base, dashed=True)
+    ax.annotate("all markets", (100 * m["vol_level"].max(), 100 * base), xytext=(0, -2),
+                textcoords="offset points", fontsize=6.5, color=GREY, ha="right", va="top")
     for _, r in m.nlargest(5, "failure_rate").iterrows():
-        ax.annotate(r["market"], (r["vol_level"], r["failure_rate"]), xytext=(3, 2), textcoords="offset points",
-                    fontsize=6.5, color=INK)
-    ax.set_xlabel("Mean target volatility (development)")
-    ax.set_ylabel("Calibration-failure rate")
-    ax.set_title("(b) Transfer-risk map by market", loc="left")
-    ax.legend(loc="lower right", fontsize=6.5)
+        ax.annotate(r["market"], (100 * r["vol_level"], 100 * r["failure_rate"]), xytext=(3, 1),
+                    textcoords="offset points", fontsize=6.5, color=INK)
+    ax.grid(axis="both")
+    ax.set_xlabel("Mean annualised volatility (%)")
+    ax.set_ylabel("Episodes with failure (%)")
+    panel(ax, "b", "Failure rate by market")
+    h = [plt.Line2D([], [], **DEV_KW), plt.Line2D([], [], **TEST_KW),
+         plt.Line2D([], [], marker="o", ls="none", mfc="white", mec=GREY, ms=4),
+         plt.Line2D([], [], marker="^", ls="none", color=GREEN, ms=4.4)]
+    fig.legend(h, ["Development", "Test", "Developed market", "Emerging market"], loc="outside upper center",
+               ncol=4)
     save(fig, out, "fig_e8_drivers", made)
 
 
@@ -223,7 +296,7 @@ def main() -> None:
     a = ap.parse_args()
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    style(plt)
+    style()
     R, made = Results(Path(a.results)), []
     for f in (fig_e1, fig_e2, fig_e3, fig_e4, fig_e8):
         f(R, out, made)
