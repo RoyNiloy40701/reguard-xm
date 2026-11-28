@@ -32,7 +32,9 @@ from reguard.utils.handoff import CODE_ROOT, PROJECT_ROOT, RESULTS_ROOT  # noqa:
 RESULT_STEPS = ["data_quality", "e1", "e2", "e3", "e3_sensitivity", "e4", "e4_ppo", "e8",
                 "test_e1", "test_e1_stage", "test_e1_floor", "test_e2_stage", "test_e3_stage", "test_e4",
                 "test_e4_stage", "test_e8_stage", "test_summary_stage",
-                "test_e4_cash_matched", "etf_inventory"]   # last two: exploratory / descriptive, reported in the paper
+                "test_e4_cash_matched", "etf_inventory", "test_e3_entry_distribution",
+                "test_e2_signal_ci", "e4_diagnostics", "test_e4_diagnostics", "test_robustness",
+                "e4_china_exposure"]   # exploratory / descriptive additions (post-test)
 RESULT_EXT = {".csv", ".md", ".txt", ".pdf", ".png"}
 BINARY_EXT = {".pdf", ".png", ".jpg", ".jpeg", ".gif", ".zip", ".parquet", ".pkl", ".pt", ".zst", ".gz"}
 TEXT_EXT = {".py", ".md", ".csv", ".txt", ".yaml", ".yml", ".tex", ".bib", ".cfg", ".toml", ".ini", ""}

@@ -155,14 +155,20 @@ def tab_e1_cs(R: Results) -> str:
 def tab_e2(R: Results) -> str:
     d, t = R.e2_scores(False), R.e2_scores(True)
     keep = [k for k in d.sort_values("auroc", ascending=False).index if k in t.index]
-    rows = [[tex_escape(SCORER_LABEL.get(k, k)), f(d.at[k, "auroc"]), f(t.at[k, "auroc"]),
+    cf = R.root / "test_e2_signal_ci" / "signal_ci.csv"
+    cis = pd.read_csv(cf).set_index("scorer") if cf.exists() else None
+    tci = (lambda k: ci(cis.at[k, "ci_lo"], cis.at[k, "ci_hi"]) if cis is not None and k in cis.index else "--")
+    rows = [[tex_escape(SCORER_LABEL.get(k, k)), f(d.at[k, "auroc"]), f(t.at[k, "auroc"]), tci(k),
              f(d.at[k, "spearman_g"], 2), f(t.at[k, "spearman_g"], 2)] for k in keep]
     hd, ht = R.e2_h1(False), R.e2_h1(True)
-    note = (f"Calibration-failure label $g_{{cal}}$; development {int(hd['n_episodes'])} scored episodes, test "
-            f"{int(ht['n_episodes'])}. H1 difference (TRE-LR minus best single signal): development "
+    fr_d, fr_t = float(d["fail_rate"].iloc[0]), float(t["fail_rate"].iloc[0])
+    note = (f"Calibration-failure label $g_{{cal}}$; development {int(hd['n_episodes'])} scored episodes (failure rate "
+            f"{100 * fr_d:.0f}\\%), test {int(ht['n_episodes'])} (failure rate {100 * fr_t:.0f}\\%, threshold = development "
+            f"upper tercile). H1 difference (TRE-LR minus best single signal): development "
             f"{f(hd['diff'])} {ci(hd['ci_lo'], hd['ci_hi'])}, test {f(ht['diff'])} {ci(ht['ci_lo'], ht['ci_hi'])} "
-            "(quarter-block bootstrap). Confidence intervals are available only for this pre-specified difference.")
-    return table("@{}lrrrr@{}", ["Scorer", "AUROC dev.", "AUROC test", "$\\rho_g$ dev.", "$\\rho_g$ test"], rows,
+            "(quarter-block bootstrap). Test intervals of individual AUROCs: quarter-block bootstrap (2,000 resamples, "
+            "19 quarters), computed after the test from the saved episodes (exploratory).")
+    return table("@{}lrrlrr@{}", ["Scorer", "AUROC dev.", "AUROC test", "Test 95\\% CI", "$\\rho_g$ dev.", "$\\rho_g$ test"], rows,
                  "E2: out-of-sample detection of transfer calibration failure, sorted by development AUROC. $\\rho_g$: Spearman "
                  "correlation of the scorer with the continuous label $g_{cal}$.",
                  "tab:e2", note=note, size=r"\footnotesize")
@@ -243,7 +249,11 @@ def tab_e1_floor(R: Results) -> str | None:
     return table("@{}lllrlrr@{}", ["Test days", "Source", "Model", "Rank IC", "95\\% CI", "NW $t$", "Days"], rows,
                  "Exploratory: DSE in-domain and transferred rank IC on the test period, with and without the "
                  "2022--2024 floor-price regime.", "tab:e1floor", size=r"\footnotesize",
-                 note="Exploratory analysis designed after the test results; not part of the frozen plan.")
+                 note="Exploratory analysis designed after the test results; not part of the frozen plan. Floor regime "
+                 "2022-07-28 to 2024-01-21. \\emph{Outside floor} excludes, besides the floor dates, the dates in the 31 "
+                 "calendar days before the floor start, whose 20-day target windows reach into the floor; these dates "
+                 "(21 for every source and model: 958 = 363 + 574 + 21) belong to neither subset. Days = dates with at "
+                 "least 10 ranked stocks.")
 
 
 # ---------------------------------------------------------------- revision tables (all values read from result files)
@@ -344,6 +354,82 @@ COUNTRY = {"AE": "United Arab Emirates", "AR": "Argentina", "AT": "Austria", "AU
            "TW": "Taiwan", "US": "United States", "VN": "Vietnam", "ZA": "South Africa"}
 
 
+
+
+def tab_e3_entries(R: Results) -> str | None:
+    f_ = R.root / "test_e3_entry_distribution" / "entry_distribution.csv"
+    if not f_.exists():
+        return None
+    d = pd.read_csv(f_)
+    lab = {"pool_aci": "Pool + ACI", "cscrb": "CSCRB", "aci_target": "Own-history ACI", "fixed": "Fixed (Gaussian)"}
+    rows = [[f"{100 * r['alpha']:.0f}\\%", lab.get(r["method"], r["method"]), f(100 * r["pooled_bef"], 2),
+             f"{100 * r['q10']:.2f} / {100 * r['median']:.2f} / {100 * r['q90']:.2f}",
+             f"{100 * r['min']:.2f}--{100 * r['max']:.2f}", ci(100 * r["ci_year_lo"], 100 * r["ci_year_hi"], 2),
+             ci(100 * r["ci_etf_lo"], 100 * r["ci_etf_hi"], 2), ci(100 * r["ci_cohort_lo"], 100 * r["ci_cohort_hi"], 2)]
+            for _, r in d.iterrows()]
+    return table("@{}llrlllll@{}", ["$\\alpha$", "Method", "Pooled \\%", "Entry 10/50/90\\% quantiles", "Range",
+                                     "CI: years", "CI: ETFs", "CI: cohorts"], rows,
+                 "E3 test, exploratory: distribution of entry-level budget-exceedance frequencies (688 entries, 230 days each).",
+                 "tab:e3entries", size=r"\scriptsize\setlength{\tabcolsep}{3pt}",
+                 note="Exploratory, computed from the saved entry results (no new data access). Frequencies in percent; "
+                 "one exceedance in 230 days is 0.43\\%. 95\\% bootstrap intervals of the pooled frequency resample entry "
+                 "years (4), ETFs (43) or quarter-start cohorts (16). Streams overlap in time and there are only four entry "
+                 "years, so these intervals describe variation within this test period, not uncertainty about other periods.")
+
+
+def tab_e4_voltarget(R: Results) -> str | None:
+    fd, ft = R.root / "e4_diagnostics" / "voltarget.csv", R.root / "test_e4_diagnostics" / "voltarget.csv"
+    if not (fd.exists() and ft.exists()):
+        return None
+    rows, groups = [], {}
+    for i, (name, fp) in enumerate((("Development (2018--2021), target calibrated here", fd),
+                                    ("Test (2022--2026), same targets", ft))):
+        groups[len(rows)] = name
+        for _, r in pd.read_csv(fp).set_index("proposer").loc[PROPOSERS].iterrows():
+            rows.append([PROPOSER_LABEL[r.name], f(100 * r["target_vol"], 1), f"{100 * r['cash_gov']:.1f} / {100 * r['cash_vt']:.1f}",
+                         f(100 * r["cvar_gov"], 2), f(100 * r["cvar_vt"], 2), f(100 * r["d_cvar_gov_minus_vt"], 2),
+                         ci(100 * r["ci_lo"], 100 * r["ci_hi"], 2), f(r["sharpe_gov"], 2) + " / " + f(r["sharpe_vt"], 2),
+                         f"{100 * r['mdd_gov']:.1f} / {100 * r['mdd_vt']:.1f}"])
+    return table("@{}lrlrrrlll@{}", ["Proposer", "Target vol.\\ \\%", "Cash \\% gov.\\ / VT", "CVaR gov.", "CVaR VT",
+                                      "$\\Delta$ (pp)", "95\\% CI", "Sharpe gov.\\ / VT", "MDD \\% gov.\\ / VT"], rows,
+                 "Exploratory (post hoc): governed portfolio versus volatility targeting (VT) of the same proposer.",
+                 "tab:e4vt", groups=groups, size=r"\scriptsize\setlength{\tabcolsep}{2.5pt}",
+                 note="VT scales the proposer's weights at each weekly rebalance by min(1, target / predicted annual volatility) "
+                 "from the same Ledoit--Wolf covariance, holding the rest in T-bills, with the same costs. The target is set "
+                 "per proposer on development data so that VT's average cash equals the governed portfolio's development cash, "
+                 "and is applied unchanged to the test (one further, logged opening of the test data). Daily CVaR$_{95}$ in \\%; "
+                 "$\\Delta$ = governed $-$ VT with a paired stationary-bootstrap interval.")
+
+
+def tab_e2_robust(R: Results) -> str | None:
+    root = R.root / "test_robustness"
+    if not (root / "e2_dev_selected.csv").exists():
+        return None
+    A = pd.read_csv(root / "e2_dev_selected.csv")
+    Pq = pd.read_csv(root / "e2_probability.csv")
+    C = pd.read_csv(root / "e2_auc_resampling.csv")
+    rows, groups = [], {}
+    groups[0] = f"(a) TRE minus the development-selected signal ({SCORER_LABEL.get(A['comparator'].iloc[0], A['comparator'].iloc[0])}), AUROC difference"
+    for _, r in A.iterrows():
+        rows.append([SCORER_LABEL.get(r["tre"], r["tre"]), f(r["diff"]), ci(r["quarter_lo"], r["quarter_hi"]),
+                     ci(r["market_lo"], r["market_hi"]), ci(r["twoway_lo"], r["twoway_hi"])])
+    groups[len(rows)] = "(b) Single-signal and TRE AUROC: estimate, then intervals resampling quarters, markets, both"
+    q = pd.read_csv(R.root / "test_e2_signal_ci" / "signal_ci.csv").set_index("scorer") if (R.root / "test_e2_signal_ci" / "signal_ci.csv").exists() else None
+    for _, r in C.iterrows():
+        qq = ci(q.at[r["scorer"], "ci_lo"], q.at[r["scorer"], "ci_hi"]) if q is not None and r["scorer"] in q.index else "--"
+        rows.append([SCORER_LABEL.get(r["scorer"], r["scorer"]), f(r["auroc"]), qq, ci(r["market_lo"], r["market_hi"]),
+                     ci(r["twoway_lo"], r["twoway_hi"])])
+    groups[len(rows)] = "(c) Probability quality of the TRE scores: Brier score, log loss, AUPRC"
+    for _, r in Pq.iterrows():
+        rows.append([tex_escape(SCORER_LABEL.get(r["forecast"], r["forecast"])), f(r["brier"], 4), f(r["log_loss"], 4), f(r["auprc"]), ""])
+    return table("@{}lrlll@{}", ["", "Estimate", "Quarter blocks", "Markets", "Two-way"], rows,
+                 "E2 robustness on the test period (exploratory, from the saved episodes).", "tab:e2robust",
+                 groups=groups, size=r"\scriptsize\setlength{\tabcolsep}{3pt}",
+                 note="95\\% bootstrap intervals (2,000 resamples) resampling quarters (19), markets (42) or both "
+                 "(markets $\\times$ quarters). In (c) the columns are Brier score, log loss and AUPRC; the constant forecasts "
+                 "use the development failure rate (29\\%) or, as an infeasible benchmark, the test rate (41\\%).")
+
+
 def tab_etf_inventory(R: Results) -> str | None:
     f_ = R.root / "etf_inventory" / "etf_inventory.csv"
     if not f_.exists():
@@ -377,7 +463,16 @@ def main() -> None:
     cm = tab_e4_cash_matched(R)
     if cm:
         tabs["tab_e4_cash_matched"] = cm
-        inv = tab_etf_inventory(R)
+    e2r = tab_e2_robust(R)
+    if e2r:
+        tabs["tab_e2_robust"] = e2r
+    vt = tab_e4_voltarget(R)
+    if vt:
+        tabs["tab_e4_voltarget"] = vt
+    e3e = tab_e3_entries(R)
+    if e3e:
+        tabs["tab_e3_entries"] = e3e
+    inv = tab_etf_inventory(R)
     if inv:
         tabs["tab_etf_inventory"] = inv
     fl = tab_e1_floor(R)

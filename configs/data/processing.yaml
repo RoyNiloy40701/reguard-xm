@@ -1,0 +1,91 @@
+# Phase 3 — data engineering settings (frozen once Phase 3 passes the data-quality gate).
+# Any change after the gate must be logged in docs/research_log.md with a reason.
+
+# ---------------------------------------------------------------------------
+# Locked final test period. Rows on/after test_start are written to a separate
+# locked folder and can only be loaded with an explicit, logged unlock (Phase 9).
+# ---------------------------------------------------------------------------
+test_start: "2022-01-01"
+
+# Forward horizons (trading days) for targets. The embargo must be >= max(horizons).
+horizons: [5, 20]
+embargo_days: 20
+
+# Walk-forward evaluation windows (development period only).
+walk_forward:
+  freq: quarterly            # one evaluation window per calendar quarter
+  min_train_days: 504        # ~2 years of history before the first window
+  tierb_first_window: "2003-01-01"
+  dse_first_window: "2015-01-01"
+
+# Feature windows (trading days). All features use data up to and including day t.
+features:
+  ret_windows: [1, 5, 20, 60]
+  vol_windows: [20, 60]
+  mom_long: 252
+  mom_skip: 21
+  beta_window: 60
+  liq_window: 20
+  maxdd_window: 60
+  min_obs_frac: 0.8          # a rolling feature needs >= 80% of its window observed
+
+# Macro series measured at or after the US close are lagged one day (VIX closes 16:15 ET;
+# DTB3/DGS10 are end-of-day). FRED H.10 FX rates are noon ET buying rates: lag 0 at a US-close decision.
+macro:
+  rate_lag_days: 1
+  fx_lag_days: 0
+  fx_max_ffill_days: 5       # FX may carry forward up to 5 calendar-aligned rows (no price is invented for the asset)
+
+# ---------------------------------------------------------------------------
+# Tier B
+# ---------------------------------------------------------------------------
+tierb:
+  primary_asset: country_etf   # USD total return from Yahoo Adj Close
+  world_proxy: SPY             # beta / correlation reference
+  max_abs_daily_logret: 0.40   # larger moves are flagged and set to missing (data errors)
+  tr_crosscheck_tol: 0.0005    # |adj-close return - (close+div)/prev close return| tolerance
+
+# ---------------------------------------------------------------------------
+# Bangladesh DSE (Tier C frontier market)
+# ---------------------------------------------------------------------------
+dse:
+  main_source: 23553sm4tn_v4
+  audit_source: 5mww8rb9td_v1
+  start: "2012-10-01"
+  market_index: 00DSEX
+  # Returns are built from UNADJUSTED closes. On days where the adjustment factor
+  # (Adjusted/UnAdjusted) jumps by more than ca_factor_jump (a corporate action), the adjusted
+  # return is used instead, but only if it is plausible (|r| <= ca_max_abs_ret).
+  ca_factor_jump: 0.02
+  ca_max_abs_ret: 0.35
+  # Any remaining daily simple return above this is treated as a data break (set to missing).
+  # 0.6 keeps the +50% first-day moves allowed for new listings.
+  break_abs_ret: 0.60
+  # A B-only ticker whose closes match an A ticker on >= this share of shared dates is a rename.
+  rename_match_share: 0.50
+  rename_price_tol: 0.01
+  non_equity_patterns: ["BOND", "^DEB", "MF$", "1STMF", "1PB$", "^ICB.*(NRB|1ST|2ND|3RD|AGRANI|SONALI|ISLAMIC)", "GRAMEEN", "^DS(EX|ES|30)$", "^00DS", "SUKUK", "^TB\\d"]
+  # Funds/perpetual bonds that the vendor metadata labels "Equity" (checked by name, 2026-11-25)
+  non_equity_tickers: [ATCSLGF, CAPITECGBF, FBFIF, GRAMEENS2, ICB3RDNRB, ICBAGRANI1, ICBAMCL2ND, ICBSONALI1,
+                       PRIME1ICBA, RELIANCE1, SEMLFBSLGF, SEMLIBBLSF, VAMLRBBF, BANKASI1PB]
+  universe:
+    rebalance: monthly       # decided on the last trading day of each month, effective next day
+    top_n: 50
+    liq_lookback: 60         # median daily traded value (BDT) over the past 60 trading days
+    presence_lookback: 120
+    min_presence: 0.80       # traded on >= 80% of the past 120 market days
+    max_stale_days: 5        # must have traded within the last 5 market days
+  delisting:
+    stale_days: 20           # no trade for > 20 market days before the data end = stopped/delisted
+    return_main: 0.0         # liquidate at last price (main rule)
+    return_sensitivity: [-0.30, -1.0]
+    # Known outcomes override the main rule. Five Islamic banks: trading suspended 2025-11-06 and
+    # shares written down to zero by Bangladesh Bank under the Bank Resolution Ordinance 2025.
+    overrides: {EXIMBANK: -1.0, FIRSTSBANK: -1.0, SIBL: -1.0, UNIONBANK: -1.0, GIB: -1.0}
+  # Market-structure regimes (public BSEC decisions; announced, so known at t). Used as a flag
+  # feature and for C6 analysis. Floor 1: 2020-03-19, lifted in phases from April 2021 (end date
+  # set to the completion month). Floor 2: 2022-07-28 to 2024-01-21 for most stocks
+  # (169 stocks released 2022-12-21 to 2023-03-01; last six lifted August 2024).
+  regimes:
+    floor_price_1: ["2020-03-19", "2021-06-30"]
+    floor_price_2: ["2022-07-28", "2024-01-21"]

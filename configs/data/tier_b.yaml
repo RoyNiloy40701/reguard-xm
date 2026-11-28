@@ -1,0 +1,129 @@
+# Tier B: index/ETF-level data for ~45 markets (main evidence for N1, N2, C6)
+start: "1990-01-01"
+
+# --- USD-denominated single-country ETFs (Yahoo Finance) -------------------
+# Adjusted close includes dividends; one common currency (USD).
+country_etfs:
+  - {ticker: SPY,  country: US, name: "SPDR S&P 500"}
+  - {ticker: EWJ,  country: JP, name: "iShares MSCI Japan"}
+  - {ticker: INDA, country: IN, name: "iShares MSCI India"}
+  - {ticker: EWU,  country: GB, name: "iShares MSCI United Kingdom"}
+  - {ticker: EWG,  country: DE, name: "iShares MSCI Germany"}
+  - {ticker: MCHI, country: CN, name: "iShares MSCI China"}
+  - {ticker: FXI,  country: CN, name: "iShares China Large-Cap"}
+  - {ticker: EWH,  country: HK, name: "iShares MSCI Hong Kong"}
+  - {ticker: EWA,  country: AU, name: "iShares MSCI Australia"}
+  - {ticker: EWC,  country: CA, name: "iShares MSCI Canada"}
+  - {ticker: EWQ,  country: FR, name: "iShares MSCI France"}
+  - {ticker: EWI,  country: IT, name: "iShares MSCI Italy"}
+  - {ticker: EWP,  country: ES, name: "iShares MSCI Spain"}
+  - {ticker: EWN,  country: NL, name: "iShares MSCI Netherlands"}
+  - {ticker: EWD,  country: SE, name: "iShares MSCI Sweden"}
+  - {ticker: EWL,  country: CH, name: "iShares MSCI Switzerland"}
+  - {ticker: EWY,  country: KR, name: "iShares MSCI South Korea"}
+  - {ticker: EWT,  country: TW, name: "iShares MSCI Taiwan"}
+  - {ticker: EWZ,  country: BR, name: "iShares MSCI Brazil"}
+  - {ticker: EWW,  country: MX, name: "iShares MSCI Mexico"}
+  - {ticker: EWS,  country: SG, name: "iShares MSCI Singapore"}
+  - {ticker: EWM,  country: MY, name: "iShares MSCI Malaysia"}
+  - {ticker: THD,  country: TH, name: "iShares MSCI Thailand"}
+  - {ticker: EIDO, country: ID, name: "iShares MSCI Indonesia"}
+  - {ticker: EPHE, country: PH, name: "iShares MSCI Philippines"}
+  - {ticker: EZA,  country: ZA, name: "iShares MSCI South Africa"}
+  - {ticker: TUR,  country: TR, name: "iShares MSCI Turkey"}
+  - {ticker: EIS,  country: IL, name: "iShares MSCI Israel"}
+  - {ticker: ECH,  country: CL, name: "iShares MSCI Chile"}
+  - {ticker: EPU,  country: PE, name: "iShares MSCI Peru"}
+  - {ticker: ARGT, country: AR, name: "Global X MSCI Argentina"}
+  - {ticker: EPOL, country: PL, name: "iShares MSCI Poland"}
+  - {ticker: ENZL, country: NZ, name: "iShares MSCI New Zealand"}
+  - {ticker: EDEN, country: DK, name: "iShares MSCI Denmark"}
+  - {ticker: ENOR, country: "NO", name: "iShares MSCI Norway"}
+  - {ticker: EFNL, country: FI, name: "iShares MSCI Finland"}
+  - {ticker: EWO,  country: AT, name: "iShares MSCI Austria"}
+  - {ticker: EWK,  country: BE, name: "iShares MSCI Belgium"}
+  - {ticker: EIRL, country: IE, name: "iShares MSCI Ireland"}
+  - {ticker: VNM,  country: VN, name: "VanEck Vietnam"}
+  - {ticker: KSA,  country: SA, name: "iShares MSCI Saudi Arabia"}
+  - {ticker: QAT,  country: QA, name: "iShares MSCI Qatar"}
+  - {ticker: UAE,  country: AE, name: "iShares MSCI UAE"}
+
+# --- Local-currency headline indices (Yahoo Finance; usually price indices) --
+# Removed after the first download (no history on Yahoo): ^SET.BK (Thailand), ^MERV (Argentina);
+# these markets are covered by the THD and ARGT ETFs. ^VIX is a volatility index, not an asset.
+local_indices:
+  - {ticker: "^GSPC",      country: US, currency: USD, name: "S&P 500"}
+  - {ticker: "^N225",      country: JP, currency: JPY, name: "Nikkei 225"}
+  - {ticker: "^NSEI",      country: IN, currency: INR, name: "NIFTY 50"}
+  - {ticker: "^BSESN",     country: IN, currency: INR, name: "BSE Sensex"}
+  - {ticker: "^FTSE",      country: GB, currency: GBP, name: "FTSE 100"}
+  - {ticker: "^GDAXI",     country: DE, currency: EUR, name: "DAX"}
+  - {ticker: "000001.SS",  country: CN, currency: CNY, name: "SSE Composite"}   # CSI 300 (000300.SS) returns no history on Yahoo
+  - {ticker: "^HSI",       country: HK, currency: HKD, name: "Hang Seng"}
+  - {ticker: "^AXJO",      country: AU, currency: AUD, name: "S&P/ASX 200"}
+  - {ticker: "^GSPTSE",    country: CA, currency: CAD, name: "S&P/TSX Composite"}
+  - {ticker: "^FCHI",      country: FR, currency: EUR, name: "CAC 40"}
+  - {ticker: "^STOXX50E",  country: EU, currency: EUR, name: "Euro Stoxx 50"}
+  - {ticker: "^KS11",      country: KR, currency: KRW, name: "KOSPI"}
+  - {ticker: "^TWII",      country: TW, currency: TWD, name: "TAIEX"}
+  - {ticker: "^BVSP",      country: BR, currency: BRL, name: "Ibovespa"}
+  - {ticker: "^MXX",       country: MX, currency: MXN, name: "IPC Mexico"}
+  - {ticker: "^STI",       country: SG, currency: SGD, name: "Straits Times"}
+  - {ticker: "^JKSE",      country: ID, currency: IDR, name: "Jakarta Composite"}
+  - {ticker: "^KLSE",      country: MY, currency: MYR, name: "FTSE Bursa Malaysia KLCI"}
+  - {ticker: "^SSMI",      country: CH, currency: CHF, name: "SMI"}
+  - {ticker: "^AEX",       country: NL, currency: EUR, name: "AEX"}
+  - {ticker: "^IBEX",      country: ES, currency: EUR, name: "IBEX 35"}
+  - {ticker: "FTSEMIB.MI", country: IT, currency: EUR, name: "FTSE MIB"}
+  - {ticker: "^OMX",       country: SE, currency: SEK, name: "OMX Stockholm 30"}
+  - {ticker: "^TA125.TA",  country: IL, currency: ILS, name: "TA-125"}
+  - {ticker: "^NZ50",      country: NZ, currency: NZD, name: "S&P/NZX 50"}
+  - {ticker: "XU100.IS",   country: TR, currency: TRY, name: "BIST 100"}
+  - {ticker: "^VIX",       country: US, currency: USD, name: "CBOE VIX"}
+
+# --- FRED series -------------------------------------------------------------
+# quote: "per_usd" = foreign currency units per 1 USD; "usd_per" = USD per 1 unit
+fred_series:
+  rates:
+    - {id: DTB3,   name: "3-month T-bill secondary market rate"}
+    - {id: DGS10,  name: "10-year Treasury constant maturity"}
+    - {id: VIXCLS, name: "CBOE VIX close"}
+  fx:
+    - {id: DEXJPUS, currency: JPY, quote: per_usd}
+    - {id: DEXINUS, currency: INR, quote: per_usd}
+    - {id: DEXUSUK, currency: GBP, quote: usd_per}
+    - {id: DEXUSEU, currency: EUR, quote: usd_per}
+    - {id: DEXCHUS, currency: CNY, quote: per_usd}
+    - {id: DEXHKUS, currency: HKD, quote: per_usd}
+    - {id: DEXUSAL, currency: AUD, quote: usd_per}
+    - {id: DEXCAUS, currency: CAD, quote: per_usd}
+    - {id: DEXKOUS, currency: KRW, quote: per_usd}
+    - {id: DEXTAUS, currency: TWD, quote: per_usd}
+    - {id: DEXBZUS, currency: BRL, quote: per_usd}
+    - {id: DEXMXUS, currency: MXN, quote: per_usd}
+    - {id: DEXSIUS, currency: SGD, quote: per_usd}
+    - {id: DEXMAUS, currency: MYR, quote: per_usd}
+    - {id: DEXTHUS, currency: THB, quote: per_usd}
+    - {id: DEXSZUS, currency: CHF, quote: per_usd}
+    - {id: DEXSDUS, currency: SEK, quote: per_usd}
+    - {id: DEXDNUS, currency: DKK, quote: per_usd}
+    - {id: DEXNOUS, currency: NOK, quote: per_usd}
+    - {id: DEXSFUS, currency: ZAR, quote: per_usd}
+    - {id: DEXUSNZ, currency: NZD, quote: usd_per}
+    - {id: DEXSLUS, currency: LKR, quote: per_usd}
+
+# --- Kenneth R. French Data Library (zip files saved untouched) ----------------
+# Exact names are checked against the live dataset list; missing names are logged, not fatal.
+french_datasets:
+  - F-F_Research_Data_Factors_daily
+  - F-F_Research_Data_5_Factors_2x3_daily
+  - F-F_Momentum_Factor_daily
+  - Developed_3_Factors_Daily
+  - Developed_ex_US_3_Factors_Daily
+  - Europe_3_Factors_Daily
+  - Japan_3_Factors_Daily
+  - Asia_Pacific_ex_Japan_3_Factors_Daily
+  - North_America_3_Factors_Daily
+  - Developed_Mom_Factor_Daily
+  - Emerging_5_Factors
+  - Emerging_MOM_Factor
